@@ -1,0 +1,375 @@
+# =========================================================================
+# === MACROS OBLIGATORIOS (Deben ir al inicio para que el ensamblador los vea)
+# =========================================================================
+
+.macro imprimir_string(%ptr_string)
+    addi $sp, $sp, -8
+    sw $v0, 4($sp)
+    sw $a0, 0($sp)
+    move $a0, %ptr_string
+    li $v0, 4
+    syscall
+    lw $a0, 0($sp)
+    lw $v0, 4($sp)
+    addi $sp, $sp, 8
+.end_macro
+
+.macro leer_string(%reg_buffer, %reg_limite)
+    move $a0, %reg_buffer
+    move $a1, %reg_limite
+    li $v0, 8
+    syscall
+.end_macro
+
+.macro salir_programa()
+    li $v0, 10
+    syscall
+.end_macro
+
+# =========================================================================
+# === SEGMENTO DE DATOS
+# =========================================================================
+.data
+.align 2
+    # --- Textos de Interfaz ---
+    str_menu:       .asciiz "\n\n=== CONVERTIDOR UNIVERSAL MIPS ===\n1. Ingresar nuevo dato\n2. Salir del programa\n> Elija una accion: "
+    str_tipo_in:    .asciiz "\n--- SELECCION DE ENTRADA ---\n1. Decimal (ej. -123)\n2. Hexadecimal (ej. 1F)\n3. Octal (ej. 17)\n4. Binario C2 (ej. 1101)\n5. Empaquetado BCD (ej. 9876)\n> Elija formato de entrada: "
+    str_prompt_in:  .asciiz "> Escriba el valor: "
+    str_tipo_out:   .asciiz "\n--- SELECCION DE SALIDA ---\n1. Mostrar en Binario (Complemento a 2)\n> Elija formato de salida: "
+    str_resultado:  .asciiz "\n[RESULTADO]: "
+    str_err:        .asciiz "\n[!] Opcion invalida. Intente de nuevo.\n"
+    str_bye:        .asciiz "\nApagando sistema... Adios!\n"
+
+    # --- Buffers ---
+    buffer_entrada: .space 64       # Búfer global para capturar lo que el usuario escriba
+
+# =========================================================================
+# === SEGMENTO DE CÓDIGO (MAIN / MÁQUINA DE ESTADOS)
+# =========================================================================
+.text
+.globl main
+
+main:
+# ---------------------------------------------------------
+# ESTADO 0: MENÚ PRINCIPAL
+# ---------------------------------------------------------
+estado_menu:
+    la $a0, str_menu
+    imprimir_string($a0)
+
+    li $v0, 5                       # Leer opción principal
+    syscall
+    move $t0, $v0                   # Respaldar opción en $t0
+
+    beq $t0, 1, estado_ingreso      # Si 1 -> Ir a pedir datos
+    beq $t0, 2, estado_salida       # Si 2 -> Ir a apagar
+    
+    la $a0, str_err                 # Default: Error
+    imprimir_string($a0)
+    j estado_menu
+
+# ---------------------------------------------------------
+# ESTADO 1: LECTURA DE DATOS
+# ---------------------------------------------------------
+estado_ingreso:
+    # 1. Pedir tipo de entrada
+    la $a0, str_tipo_in
+    imprimir_string($a0)
+    
+    li $v0, 5
+    syscall
+    move $t1, $v0                   # $t1 tiene la selección de entrada
+    
+    # Validar que eligió una opción válida (1 al 5)
+    blt $t1, 1, error_retorno
+    bgt $t1, 5, error_retorno
+
+
+
+    # 2. Pedir el dato real
+    la $a0, str_prompt_in
+    imprimir_string($a0)
+    
+    # 3. Leer cadena usando tu Macro
+    la $a0, buffer_entrada
+    li $a1, 64
+    leer_string($a0, $a1)
+    
+    # 4. Enrutador de parseo (Llamar subrutina según $t1)
+    la $a0, buffer_entrada
+    beq $t1, 1, call_dec
+    beq $t1, 2, call_hex
+    beq $t1, 3, call_oct
+    beq $t1, 4, call_bin
+    beq $t1, 5, call_bcd
+
+call_dec: 
+    jal parse_base10
+    j guardar_input
+call_hex: 
+    jal parse_hexadecimal
+    j guardar_input
+call_oct: 
+    jal parse_octal
+    j guardar_input
+call_bin: 
+    jal parse_binario_c2
+    j guardar_input
+call_bcd: 
+    jal parse_decimal_empaq
+    j guardar_input
+
+guardar_input:
+    # 5. GUARDADO SEGURO: Movemos el Int de $v0 a $s0 para que no muera
+    move $s0, $v0
+
+# ---------------------------------------------------------
+# ESTADO 2: MOSTRAR RESULTADOS
+# ---------------------------------------------------------
+estado_mostrar:
+    # 1. Pedir tipo de salida
+    la $a0, str_tipo_out
+    imprimir_string($a0)
+    
+    li $v0, 5
+    syscall
+    move $t2, $v0                   # $t2 tiene la selección de salida
+    
+    # Validar que eligió la opción 1 (única disponible por ahora)
+    bne $t2, 1, error_retorno
+
+    # 2. Imprimir texto "Resultado: "
+    la $a0, str_resultado
+    imprimir_string($a0)
+    
+    # 3. Formatear y mostrar en Binario
+    move $a0, $s0                   # Recuperamos el valor guardado de $s0
+    jal format_binario_c2
+    
+    # Terminar flujo de éxito y volver al menú principal
+    j estado_menu
+
+error_retorno:
+    la $a0, str_err
+    imprimir_string($a0)
+    j estado_menu
+
+# ---------------------------------------------------------
+# ESTADO FINAL: APAGADO
+# ---------------------------------------------------------
+estado_salida:
+    la $a0, str_bye
+    imprimir_string($a0)
+    salir_programa()                # Usa tu macro de salida
+
+
+# =========================================================================
+# === SUBRUTINAS
+# =========================================================================
+
+# --- WRAPPER PARA MACRO ---
+.globl imprimir_string_sub
+imprimir_string_sub:
+imprimir_string:
+    imprimir_string($a0)
+    jr $ra
+
+# --- SUBRUTINA: parse_base10 ---
+.globl parse_base10
+parse_base10:
+    addi $sp, $sp, -4                
+    sw $ra, 0($sp)                  
+    li $v0, 0                        
+    li $t0, 0                        
+    li $t3, 10                      
+    lbu $t1, 0($a0)                  
+    li $t2, 45                      
+    bne $t1, $t2, parse_base10_loop 
+    li $t0, 1                        
+    addi $a0, $a0, 1                
+
+parse_base10_loop:
+    lbu $t1, 0($a0)                  
+    beqz $t1, parse_base10_signo    
+    li $t2, 10                      
+    beq $t1, $t2, parse_base10_signo 
+    addi $t2, $t1, -48              
+    mult $v0, $t3                    
+    mflo $v0                        
+    add $v0, $v0, $t2               
+    addi $a0, $a0, 1                
+    j parse_base10_loop             
+
+parse_base10_signo:
+    beqz $t0, parse_base10_epilogo  
+    not $v0, $v0                    
+    addi $v0, $v0, 1                
+
+parse_base10_epilogo:
+    lw $ra, 0($sp)                  
+    addi $sp, $sp, 4                
+    jr $ra                          
+
+# --- SUBRUTINA: format_binario_c2 ---
+.globl format_binario_c2
+format_binario_c2:
+    addi $sp, $sp, -40              
+    sw $ra, 36($sp)                 
+    sb $zero, 32($sp)               
+    move $t0, $a0                   
+    li $t1, 32                      
+    addi $t2, $sp, 31               
+
+format_binario_c2_loop:
+    andi $v0, $t0, 1                
+    addi $v0, $v0, 48               
+    sb $v0, 0($t2)                  
+    srl $t0, $t0, 1                 
+    addi $t2, $t2, -1               
+    addi $t1, $t1, -1               
+    bgtz $t1, format_binario_c2_loop
+
+    move $a0, $sp                   
+    jal imprimir_string             
+
+    lw $ra, 36($sp)                 
+    addi $sp, $sp, 40               
+    jr $ra
+
+# =========================================================================
+# === NUEVOS PARSERS INTEGRADOS ===
+# =========================================================================
+
+# --- SUBRUTINA: parse_hexadecimal ---
+.globl parse_hexadecimal
+parse_hexadecimal:
+    addi $sp, $sp, -4                   
+    sw $ra, 0($sp)                      
+    li $v0, 0                           
+    move $t0, $a0                       
+
+parse_hexadecimal_loop:
+    lbu $t1, 0($t0)                     
+    beqz $t1, parse_hexadecimal_epilogo 
+    li $t2, 10                          
+    beq $t1, $t2, parse_hexadecimal_epilogo 
+
+    li $t2, 57                          
+    ble $t1, $t2, parse_hexadecimal_digit 
+
+    li $t2, 97                          
+    bge $t1, $t2, parse_hexadecimal_lower 
+
+    addi $t3, $t1, -55                  
+    j parse_hexadecimal_accumulate      
+
+parse_hexadecimal_digit:
+    addi $t3, $t1, -48                  
+    j parse_hexadecimal_accumulate      
+
+parse_hexadecimal_lower:
+    addi $t3, $t1, -87                  
+
+parse_hexadecimal_accumulate:
+    sll $v0, $v0, 4                     
+    or $v0, $v0, $t3                    
+    addi $t0, $t0, 1                    
+    j parse_hexadecimal_loop            
+
+parse_hexadecimal_epilogo:
+    lw $ra, 0($sp)                      
+    addi $sp, $sp, 4                    
+    jr $ra                              
+
+# --- SUBRUTINA: parse_octal ---
+.globl parse_octal
+parse_octal:
+    addi $sp, $sp, -4                   
+    sw $ra, 0($sp)                      
+    li $v0, 0                           
+    move $t0, $a0                       
+
+parse_octal_loop:
+    lbu $t1, 0($t0)                     
+    beqz $t1, parse_octal_epilogo       
+    li $t2, 10                          
+    beq $t1, $t2, parse_octal_epilogo   
+
+    li $t2, 48                          
+    blt $t1, $t2, parse_octal_epilogo   
+    li $t2, 55                          
+    bgt $t1, $t2, parse_octal_epilogo   
+
+    addi $t3, $t1, -48                  
+
+    sll $v0, $v0, 3                     
+    add $v0, $v0, $t3                   
+    addi $t0, $t0, 1                    
+    j parse_octal_loop                  
+
+parse_octal_epilogo:
+    lw $ra, 0($sp)                      
+    addi $sp, $sp, 4                    
+    jr $ra                              
+
+# --- SUBRUTINA: parse_binario_c2 ---
+.globl parse_binario_c2
+parse_binario_c2:
+    addi $sp, $sp, -4                   
+    sw $ra, 0($sp)                      
+    li $v0, 0                           
+    move $t0, $a0                       
+
+parse_binario_c2_loop:
+    lbu $t1, 0($t0)                     
+    beqz $t1, parse_binario_c2_epilogo      
+    li $t2, 10                          
+    beq $t1, $t2, parse_binario_c2_epilogo  
+
+    li $t2, 48                          
+    blt $t1, $t2, parse_binario_c2_epilogo  
+    li $t2, 49                          
+    bgt $t1, $t2, parse_binario_c2_epilogo  
+
+    addi $t3, $t1, -48                  
+
+    sll $v0, $v0, 1                     
+    or $v0, $v0, $t3                    
+    addi $t0, $t0, 1                    
+    j parse_binario_c2_loop             
+
+parse_binario_c2_epilogo:
+    lw $ra, 0($sp)                      
+    addi $sp, $sp, 4                    
+    jr $ra                              
+
+# --- SUBRUTINA: parse_decimal_empaq ---
+.globl parse_decimal_empaq
+parse_decimal_empaq:
+    addi $sp, $sp, -4                   
+    sw $ra, 0($sp)                      
+    li $v0, 0                           
+    move $t0, $a0                       
+
+parse_decimal_empaq_loop:
+    lbu $t1, 0($t0)                     
+    beqz $t1, parse_decimal_empaq_epilogo       
+    li $t2, 10                          
+    beq $t1, $t2, parse_decimal_empaq_epilogo   
+
+    li $t2, 48                          
+    blt $t1, $t2, parse_decimal_empaq_epilogo   
+    li $t2, 57                          
+    bgt $t1, $t2, parse_decimal_empaq_epilogo   
+
+    addi $t3, $t1, -48                  
+
+    sll $v0, $v0, 4                     
+    or $v0, $v0, $t3                    
+    addi $t0, $t0, 1                    
+    j parse_decimal_empaq_loop          
+
+parse_decimal_empaq_epilogo:
+    lw $ra, 0($sp)                      
+    addi $sp, $sp, 4                    
+    jr $ra

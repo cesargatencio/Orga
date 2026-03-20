@@ -1,0 +1,76 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+cadena_bcd_prueba: .asciiz "9876"               # Datos de Prueba: Entrada "9876" -> Salida visual esperada en HEX: 0x00009876
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    la $a0, cadena_bcd_prueba                   # <--- AQUÍ (Carga de argumento 1: Dirección del string ASCII)
+
+    # Llamada a subrutina
+    jal parse_decimal_empaq
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: parse_decimal_empaq
+# Función: Convertir cadena ASCII numérica a valor codificado en decimal empaquetado (Packed BCD).
+# Entradas: $a0 (Dirección del búfer ASCII)
+# Salida: $v0 (Entero de 32 bits en formato BCD)
+# Destruye: $t0, $t1, $t2, $t3, $v0
+
+
+.globl parse_decimal_empaq
+parse_decimal_empaq:
+    # --- PRÓLOGO ---
+    # Respaldo obligatorio de $ra en la pila debido a dependencia declarada
+    addi $sp, $sp, -4                           # Reservar 4 bytes en el tope de la pila
+    sw $ra, 0($sp)                              # Guardar la dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    li $v0, 0                                   # Inicializar el acumulador en 0
+    move $t0, $a0                               # Copiar puntero a $t0 para proteger el argumento $a0
+
+    # --- CICLO DE CONVERSIÓN ---
+parse_decimal_empaq_loop:
+    lbu $t1, 0($t0)                             # Cargar el byte (carácter) actual de la cadena
+
+    # Validación de fin de cadena
+    beqz $t1, parse_decimal_empaq_epilogo       # Si es NULL (0), terminar ciclo
+    li $t2, 10                                  # Valor ASCII de Newline ('\n')
+    beq $t1, $t2, parse_decimal_empaq_epilogo   # Si es Newline (10), terminar ciclo
+
+    # --- VALIDACIÓN DE RANGO DECIMAL ('0'-'9') ---
+    li $t2, 48                                  # Límite inferior ('0' = 48 ASCII)
+    blt $t1, $t2, parse_decimal_empaq_epilogo   # Si el carácter es menor a '0', salir
+    li $t2, 57                                  # Límite superior ('9' = 57 ASCII)
+    bgt $t1, $t2, parse_decimal_empaq_epilogo   # Si el carácter es mayor a '9', salir
+
+    # --- TRANSFORMACIÓN A VALOR NUMÉRICO REAL ---
+    addi $t3, $t1, -48                          # Restar 48 para aislar el valor numérico (0-9)
+
+    # --- EMPAQUETADO BCD (Nibbles) ---
+    sll $v0, $v0, 4                             # Desplazamiento lógico a la izquierda (prepara espacio de 4 bits / 1 nibble)
+    or $v0, $v0, $t3                            # Insertar el nuevo dígito en el nibble menos significativo
+    
+    addi $t0, $t0, 1                            # Avanzar el puntero de memoria al siguiente carácter
+    j parse_decimal_empaq_loop                  # Repetir el proceso iterativo
+
+    # --- EPÍLOGO ---
+parse_decimal_empaq_epilogo:
+    lw $ra, 0($sp)                              # Restaurar la dirección de retorno
+    addi $sp, $sp, 4                            # Liberar el espacio en la pila (Byte value intacto)
+    jr $ra                                      # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo se usa $t0, $t1, $t2, $t3, y $v0 para operación).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Función de empaquetado puro sin syscalls).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (-4 al iniciar, +4 al salir).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (parse_decimal_empaq_loop, parse_decimal_empaq_epilogo).

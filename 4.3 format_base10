@@ -1,0 +1,97 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# (No se requieren datos globales; prueba con valor inmediato y pila dinámica)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    # Criterio: Entrada 0xFFFFFF85 (Complemento a 2 de -123)
+    li $a0, 0xFFFFFF85                  # <--- AQUÍ (Carga de argumento 1: Entero puro negativo)
+
+    # Llamada a subrutina
+    jal format_base10                   # Imprimirá: -123
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK DE PRUEBA ---
+# Simulación de la subrutina "imprimir_string" (1.1) para ejecución autónoma
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4                           # Syscall Print String
+    syscall
+    jr $ra                              # Retornar a format_base10
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: format_base10
+# Función: Convertir un valor entero binario de 32 bits a cadena ASCII decimal.
+# Entradas: $a0 (Entero interno puro MIPS)
+# Salida: Visualización en consola (vía imprimir_string)
+# Destruye: $t0, $t1, $t2, $t3, $v0, $a0
+
+
+.globl format_base10
+format_base10:
+    # --- PRÓLOGO ---
+    # Respaldo de $ra y creación de búfer local en pila (32 bytes)
+    # 0($sp) - 14($sp): Espacio para caracteres ASCII (hasta 12 dígitos + signo)
+    # 15($sp): Terminador nulo '\0'
+    # 28($sp): 4 bytes para respaldo de $ra
+    addi $sp, $sp, -32                  # Reservar 32 bytes en el tope de la pila
+    sw $ra, 28($sp)                     # Guardar dirección de retorno obligatoria
+
+    # --- INICIALIZACIÓN ---
+    sb $zero, 15($sp)                   # Insertar terminador nulo al final del búfer visual
+    move $t0, $a0                       # Copiar el entero de entrada a $t0 para procesamiento
+    addi $t2, $sp, 14                   # Posicionar puntero de escritura de derecha a izquierda
+    li $t3, 10                          # Cargar constante 10 para divisiones sucesivas
+
+    # --- EVALUACIÓN DE SIGNO (Regla de Formatters) ---
+    # Uso mandatorio de desplazamientos (srl) y máscaras (andi) para evaluar el MSB
+    srl $t1, $t0, 31                    # Desplazar el bit de signo (MSB) hacia la posición menos significativa
+    andi $t1, $t1, 1                    # Aislar el bit (1 = Negativo, 0 = Positivo) usando máscara
+    beqz $t1, format_base10_loop        # Si es 0 (positivo), saltar directo a la conversión
+
+    # Aplicación de complemento a 2 (valor absoluto)
+    not $t0, $t0                        # Invertir todos los bits (Complemento a 1)
+    addi $t0, $t0, 1                    # Sumar 1 para obtener el Complemento a 2
+
+    # --- CICLO DE EXTRACCIÓN Y CONVERSIÓN ---
+format_base10_loop:
+    div $t0, $t3                        # Dividir el valor acumulado entre 10
+    mfhi $v0                            # Extraer el residuo (dígito actual de 0 a 9)
+    mflo $t0                            # Extraer el cociente para la siguiente iteración
+
+    addi $v0, $v0, 48                   # Sumar 48 (0x30) para convertir el dígito a carácter ASCII
+    sb $v0, 0($t2)                      # Almacenar el carácter en la posición actual del búfer
+    
+    addi $t2, $t2, -1                   # Retroceder el puntero en memoria un byte hacia la izquierda
+    bgtz $t0, format_base10_loop        # Si el cociente restante es mayor a 0, repetir el ciclo
+
+    # --- PROCESAMIENTO DE SIGNO (POST-CICLO) ---
+    beqz $t1, format_base10_print       # Si la bandera de signo es 0, saltar la inserción del '-'
+    li $v0, 45                          # Cargar valor ASCII del signo negativo ('-')
+    sb $v0, 0($t2)                      # Almacenar el '-' al inicio de la cadena numérica
+    addi $t2, $t2, -1                   # Retroceder el puntero por consistencia de inicio
+
+    # --- CAPA DE SALIDA ---
+format_base10_print:
+    addi $a0, $t2, 1                    # Ajustar argumento $a0 para apuntar al inicio real de la cadena generada
+    jal imprimir_string                 # Invocar dependencia externa para el Syscall de impresión
+
+    # --- EPÍLOGO ---
+    lw $ra, 28($sp)                     # Restaurar dirección de retorno
+    addi $sp, $sp, 32                   # Liberar marco de pila (Byte value exacto al inicial)
+    jr $ra                              # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Usa $t0, $t1, $t2, $t3, $v0, y $a0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Usa llamada externa jal).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Reserva 32, libera 32).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (format_base10_loop, format_base10_print).

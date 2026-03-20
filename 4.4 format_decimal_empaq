@@ -1,0 +1,101 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# (No hay variables en .data, la entrada es un inmediato y la salida usa la pila)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    # Criterio: Entrada 0x00009876 (BCD Empaquetado)
+    li $a0, 0x00009876                      # <--- AQUÍ (Carga de argumento 1: Entero interno MIPS)
+
+    # Llamada a subrutina
+    jal format_decimal_empaq                # Salida esperada en consola: 9876
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK DE PRUEBA ---
+# Simulación de la subrutina "imprimir_string" (1.1) para ejecución autónoma
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4                               # Syscall Print String
+    syscall
+    jr $ra                                  # Retornar a la rutina invocadora
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: format_decimal_empaq
+# Función: Convertir un valor entero en Packed BCD a cadena ASCII (omitiendo ceros a la izquierda).
+# Entradas: $a0 (Entero en formato Packed BCD)
+# Salida: Visualización en consola (vía imprimir_string)
+# Destruye: $t0, $t1, $t2, $t3, $v0, $a0
+
+
+.globl format_decimal_empaq
+format_decimal_empaq:
+    # --- PRÓLOGO ---
+    # Respaldo de $ra y creación de búfer local en pila (16 bytes)
+    # Un entero de 32 bits en Packed BCD contiene 8 nibbles (8 dígitos máximo).
+    # 0($sp) - 7($sp): 8 bytes para caracteres ASCII numéricos ('0'-'9')
+    # 8($sp): 1 byte para terminador NULL '\0'
+    # 12($sp): 4 bytes para respaldo de $ra
+    addi $sp, $sp, -16                      # Reservar 16 bytes en la pila
+    sw $ra, 12($sp)                         # Guardar dirección de retorno obligatoria
+
+    # --- INICIALIZACIÓN ---
+    sb $zero, 8($sp)                        # Insertar terminador nulo al final del búfer
+    move $t0, $a0                           # Copiar el entero (BCD) a $t0 para procesamiento
+    li $t1, 8                               # Inicializar contador para 8 nibbles (32 bits)
+    addi $t2, $sp, 7                        # Posicionar puntero de memoria al final del búfer visual (índice 7)
+
+    # --- CICLO DE EXTRACCIÓN Y CONVERSIÓN ---
+format_decimal_empaq_loop:
+    # Aislamiento mandatorio de nibbles
+    andi $t3, $t0, 0xF                      # Máscara para extraer los 4 bits menos significativos (1 nibble)
+
+    # Transformación ASCII
+    addi $t3, $t3, 48                       # Sumar 48 (0x30) al valor BCD (0-9) para obtener su carácter ASCII
+
+    # Almacenamiento en búfer (Escritura de derecha a izquierda)
+    sb $t3, 0($t2)                          # Guardar el carácter numérico en la pila
+    
+    # Preparación para la siguiente iteración
+    srl $t0, $t0, 4                         # Desplazamiento lógico a la derecha por 4 bits (1 nibble)
+    addi $t2, $t2, -1                       # Retroceder el puntero en memoria hacia la izquierda
+    addi $t1, $t1, -1                       # Decrementar contador de ciclo
+    bgtz $t1, format_decimal_empaq_loop     # Si el contador > 0, repetir el ciclo
+
+    # --- SUPRESIÓN DE CEROS A LA IZQUIERDA ---
+    # Para cumplir con los Datos de Prueba ("0x00009876 -> 9876")
+    move $t2, $sp                           # Puntero al inicio del búfer generado
+    li $t1, 7                               # Límite máximo de ceros a omitir (deja al menos 1 dígito si todo es 0)
+
+format_decimal_empaq_strip:
+    lbu $t3, 0($t2)                         # Leer el carácter actual
+    li $v0, 48                              # Cargar ASCII de '0'
+    bne $t3, $v0, format_decimal_empaq_print # Si no es '0', hemos encontrado el primer dígito significativo
+    
+    addi $t2, $t2, 1                        # Avanzar puntero (ignorar este '0')
+    addi $t1, $t1, -1                       # Decrementar límite
+    bgtz $t1, format_decimal_empaq_strip    # Repetir si aún no pasamos 7 caracteres
+
+    # --- CAPA DE SALIDA ---
+format_decimal_empaq_print:
+    move $a0, $t2                           # Pasar la dirección ajustada (sin ceros) como argumento
+    jal imprimir_string                     # Invocar dependencia externa para realizar el Syscall de impresión
+
+    # --- EPÍLOGO ---
+    lw $ra, 12($sp)                         # Restaurar dirección de retorno
+    addi $sp, $sp, 16                       # Liberar el búfer y marco de pila (Byte value exacto al inicial)
+    jr $ra                                  # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Usa $t0-$t3, $v0 y $a0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Capa I/O delegada a jal imprimir_string).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Reserva 16, libera 16).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (format_decimal_empaq_loop, format_decimal_empaq_strip, format_decimal_empaq_print).

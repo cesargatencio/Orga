@@ -1,0 +1,46 @@
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# MACRO: salir_programa
+# Función: Finalizar la ejecución del programa de forma controlada y devolver el control al SO.
+# Entradas: Ninguna
+# Destruye: $v0 (por requerimiento estricto del syscall 10)
+
+.macro salir_programa()
+    li $v0, 10          # Carga obligatoria del valor inmediato 10 en $v0 (Syscall Exit)
+    syscall             # Invoca al sistema para la detención absoluta del procesador
+.end_macro
+
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+# Nota de Compilador: Para evitar el error "Macro not defined" en MARS/SPIM, 
+# la copia obligatoria del macro se declara en la cabecera del archivo antes de su uso.
+
+# [COPIA DEL BLOQUE 1 AQUÍ PARA QUE COMPILE]
+.macro salir_programa()
+    li $v0, 10
+    syscall
+.end_macro
+
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# No se requieren datos en memoria para esta prueba específica, pero se mantiene la directiva.
+
+.text
+.globl main
+main:
+    # No hay carga de argumentos esperada para este macro.
+    # No se requieren flechas (<--- AQUÍ) ya que no hay uso de $a0-$a3.
+    
+    # Ejecución del macro solicitado
+    salir_programa()    # Acción Visual: El simulador detendrá la ejecución aquí mismo.
+
+    # Finalización limpia obligatoria (Nota: Esta sección es inalcanzable 
+    # debido a que el macro anterior detiene el flujo, pero se incluye por plantilla):
+    li $v0, 10
+    syscall
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo altera $v0 como fue especificado).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Se utiliza Syscall 10 para terminación de proceso, estrictamente solicitado).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Al ser Macro de terminación, no se toca la pila).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (No se requirieron etiquetas de salto).

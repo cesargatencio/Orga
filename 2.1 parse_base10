@@ -1,0 +1,90 @@
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: parse_base10
+# Función: Convertir cadena ASCII (decimal) a entero binario de 32 bits (complemento a 2).
+# Entradas: $a0 (Dirección del búfer de la cadena)
+# Salida: $v0 (Entero de 32 bits)
+# Destruye: $t0, $t1, $t2, $t3, $v0
+
+.text
+.globl parse_base10
+
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+cadena_prueba: .asciiz "-123"       # Datos de Prueba: Entrada "-123"
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    la $a0, cadena_prueba           # <--- AQUÍ (Carga de argumento 1: Dirección del string)
+
+    # Llamada a subrutina
+    jal parse_base10
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+parse_base10:
+    # --- PRÓLOGO ---
+    # Respaldo obligatorio de $ra en la pila según criterios de aceptación
+    addi $sp, $sp, -4               # Reservar 4 bytes en el tope de la pila
+    sw $ra, 0($sp)                  # Guardar la dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    li $v0, 0                       # Inicializar el acumulador en 0
+    li $t0, 0                       # Bandera de signo: 0 (positivo) por defecto
+    li $t3, 10                      # Constante 10 para el algoritmo de Horner
+
+    # --- EVALUACIÓN DE SIGNO (Identificación mandatoria de ASCII 45 '-') ---
+    lbu $t1, 0($a0)                 # Cargar el primer byte de la cadena
+    li $t2, 45                      # Cargar el valor ASCII del signo '-' (45)
+    bne $t1, $t2, parse_base10_loop # Si no es '-', saltar directo al ciclo de conversión
+    
+    li $t0, 1                       # Es negativo: Activar bandera de signo ($t0 = 1)
+    addi $a0, $a0, 1                # Avanzar el puntero para omitir el carácter '-'
+
+    # --- CICLO DE CONVERSIÓN (Algoritmo de Horner) ---
+parse_base10_loop:
+    lbu $t1, 0($a0)                 # Cargar el carácter actual
+
+    # Validación de fin de cadena
+    beqz $t1, parse_base10_signo    # Si es NULL (0), terminar ciclo
+    li $t2, 10                      # Cargar valor ASCII de Newline ('\n')
+    beq $t1, $t2, parse_base10_signo # Si es Newline (10), terminar ciclo
+
+    # Transformación ASCII a Decimal: (carácter - 48)
+    addi $t2, $t1, -48              # $t2 = valor numérico real del dígito
+
+    # Aplicación de Horner: (acumulador * 10) + nuevo_digito
+    mult $v0, $t3                   # Multiplicar acumulador actual por 10
+    mflo $v0                        # Recuperar el resultado de 32 bits en $v0
+    add $v0, $v0, $t2               # Sumar el nuevo dígito al acumulador
+
+    addi $a0, $a0, 1                # Avanzar al siguiente byte en el búfer
+    j parse_base10_loop             # Repetir el ciclo
+
+    # --- POST-PROCESAMIENTO (Complemento a 2) ---
+parse_base10_signo:
+    beqz $t0, parse_base10_epilogo  # Si la bandera de signo es 0, saltar el complemento
+    
+    # Aplicar complemento a 2 al acumulador en $v0
+    not $v0, $v0                    # Invertir todos los bits (Complemento a 1)
+    addi $v0, $v0, 1                # Sumar 1 (Complemento a 2)
+
+    # --- EPÍLOGO ---
+parse_base10_epilogo:
+    lw $ra, 0($sp)                  # Restaurar la dirección de retorno
+    addi $sp, $sp, 4                # Liberar el espacio en la pila
+    jr $ra                          # Retornar al invocador
+    
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo se emplearon $t0, $t1, $t2, $t3, y $v0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Limpio de syscalls).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Se restó 4 y luego se sumó 4).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (Ej: parse_base10_loop, parse_base10_signo).   

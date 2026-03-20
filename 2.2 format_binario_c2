@@ -1,0 +1,90 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# (No requiere declaraciones en el segmento de datos porque usa la pila de forma dinámica)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    # Criterio: Entrada 0x00000005 (5 decimal)
+    li $a0, 355                        # <--- AQUÍ (Carga de argumento 1: Entero a convertir)
+
+    # Llamada a subrutina
+    jal format_binario_c2
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK DE PRUEBA ---
+# Se inyecta una simulación de la subrutina 1.1 "imprimir_string" para que el código sea 100% autoejecutable en SPIM/MARS
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4                        # Carga código de Syscall para Print String
+    syscall
+    jr $ra                           # Retorna a format_binario_c2
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: format_binario_c2
+# Función: Convertir un valor entero de 32 bits a su representación binaria visual.
+# Entradas: $a0 (Entero de 32 bits en complemento a 2)
+# Salida: Visualización en consola mediante llamada a imprimir_string
+# Destruye: $t0, $t1, $t2, $a0, $v0
+
+.text
+.globl format_binario_c2
+format_binario_c2:
+    # --- PRÓLOGO ---
+    # Respaldo obligatorio de $ra en la pila y creación de un búfer local de memoria
+    # Tamaño del Frame: 40 bytes.
+    # 0($sp) - 31($sp): 32 bytes para los caracteres ASCII de la cadena
+    # 32($sp): 1 byte para el terminador nulo ('\0')
+    # 36($sp): 4 bytes para respaldar el registro $ra (alineado a palabra)
+    addi $sp, $sp, -40               # Reservar espacio en la pila
+    sw $ra, 36($sp)                  # Guardar la dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    sb $zero, 32($sp)                # Insertar terminador nulo al final del búfer
+    move $t0, $a0                    # Copiar el número de entrada a $t0
+    li $t1, 32                       # Inicializar el contador del bucle en 32 bits
+    addi $t2, $sp, 31                # Puntero posicionado al final de la cadena (índice 31)
+
+    # --- CICLO DE EXTRACCIÓN Y CONVERSIÓN ---
+format_binario_c2_loop:
+    # Aislamiento mandatorio mediante máscara de bits
+    andi $v0, $t0, 1                 # Extraer el bit menos significativo (LSB) actual
+
+    # Conversión a carácter ASCII (0x30 o 0x31)
+    addi $v0, $v0, 48                # Sumar 48 (0x30) para obtener '0' o '1'
+
+    # Almacenamiento en memoria
+    # Se escribe de derecha a izquierda para que el bit más significativo (MSB) quede en 0($sp)
+    sb $v0, 0($t2)                   # Guardar el carácter en la posición actual del búfer
+
+    # Desplazamiento lógico
+    srl $t0, $t0, 1                  # Desplazar la palabra a la derecha en 1 (preparar siguiente bit)
+
+    # Actualización de puntero y contador
+    addi $t2, $t2, -1                # Retroceder el puntero en memoria un byte hacia la izquierda
+    addi $t1, $t1, -1                # Decrementar el contador de bits restantes
+    bgtz $t1, format_binario_c2_loop # Si el contador > 0, continuar el ciclo
+
+    # --- CAPA DE SALIDA ---
+    # Interfaz con la función externa solicitada en los Criterios de Aceptación
+    move $a0, $sp                    # Cargar la dirección base del búfer local como argumento
+    jal imprimir_string              # Invocar subrutina 1.1 para la impresión
+
+    # --- EPÍLOGO ---
+    lw $ra, 36($sp)                  # Restaurar la dirección de retorno
+    addi $sp, $sp, 40                # Liberar el búfer y colapsar el marco de pila (Byte value intacto)
+    jr $ra                           # Devolver el control al sistema invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo $t0, $t1, $t2, $v0, y $a0 para la llamada).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Llama a `imprimir_string` externamente como dicta la hoja).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Resta 40 al entrar, suma 40 antes de salir).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (format_binario_c2_loop).

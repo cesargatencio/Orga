@@ -1,0 +1,91 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+cadena_hex_prueba: .asciiz "1F"         # Datos de Prueba: Entrada "1F" (Debería resultar en 31 decimal / 0x1F)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    la $a0, cadena_hex_prueba           # <--- AQUÍ (Carga de argumento 1: Dirección del string ASCII)
+
+    # Llamada a subrutina
+    jal parse_hexadecimal
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: parse_hexadecimal
+# Función: Convertir cadena ASCII (hexadecimal) a entero binario de 32 bits.
+# Entradas: $a0 (Dirección del búfer ASCII)
+# Salida: $v0 (Entero de 32 bits)
+# Destruye: $t0, $t1, $t2, $t3, $v0
+
+
+.globl parse_hexadecimal
+parse_hexadecimal:
+    # --- PRÓLOGO ---
+    # Respaldo obligatorio de $ra en la pila según criterios de aceptación
+    addi $sp, $sp, -4                   # Reservar 4 bytes en el tope de la pila
+    sw $ra, 0($sp)                      # Guardar la dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    li $v0, 0                           # Inicializar el acumulador en 0
+    move $t0, $a0                       # Copiar puntero a $t0 para no destruir $a0
+
+    # --- CICLO DE CONVERSIÓN ---
+parse_hexadecimal_loop:
+    lbu $t1, 0($t0)                     # Cargar el byte (carácter) actual de la cadena
+
+    # Validación de fin de cadena
+    beqz $t1, parse_hexadecimal_epilogo # Si es NULL (0), terminar ciclo
+    li $t2, 10                          # Valor ASCII de Newline ('\n')
+    beq $t1, $t2, parse_hexadecimal_epilogo # Si es Newline (10), terminar ciclo
+
+    # --- CLASIFICACIÓN DE CARÁCTER (Rangos ASCII) ---
+    li $t2, 57                          # Límite superior para dígitos ('9' = 57)
+    ble $t1, $t2, parse_hexadecimal_digit # Si <= '9', es un dígito del 0 al 9
+
+    li $t2, 97                          # Límite inferior para minúsculas ('a' = 97)
+    bge $t1, $t2, parse_hexadecimal_lower # Si >= 'a', es letra minúscula a-f
+
+    # --- TRANSFORMACIÓN: LETRAS MAYÚSCULAS ('A'-'F') ---
+    # 'A' en ASCII es 65. Restando 55 obtenemos el valor real 10.
+    addi $t3, $t1, -55                  
+    j parse_hexadecimal_accumulate      # Saltar a acumulación
+
+    # --- TRANSFORMACIÓN: DÍGITOS ('0'-'9') ---
+parse_hexadecimal_digit:
+    # '0' en ASCII es 48. Restando 48 obtenemos el valor real.
+    addi $t3, $t1, -48                  
+    j parse_hexadecimal_accumulate      # Saltar a acumulación
+
+    # --- TRANSFORMACIÓN: LETRAS MINÚSCULAS ('a'-'f') ---
+parse_hexadecimal_lower:
+    # 'a' en ASCII es 97. Restando 87 obtenemos el valor real 10.
+    addi $t3, $t1, -87                  
+
+    # --- ACUMULACIÓN (Algoritmo base 16) ---
+parse_hexadecimal_accumulate:
+    sll $v0, $v0, 4                     # Desplazamiento lógico a la izquierda (Multiplicar acumulador x 16)
+    or $v0, $v0, $t3                    # Insertar el nuevo dígito hexadecimal en los 4 bits inferiores (nibble)
+    
+    addi $t0, $t0, 1                    # Avanzar el puntero de memoria al siguiente carácter
+    j parse_hexadecimal_loop            # Repetir el ciclo
+
+    # --- EPÍLOGO ---
+parse_hexadecimal_epilogo:
+    lw $ra, 0($sp)                      # Restaurar la dirección de retorno
+    addi $sp, $sp, 4                    # Liberar el espacio en la pila (Byte value exacto)
+    jr $ra                              # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo $t0, $t1, $t2, $t3, y $v0; $a0 se preserva intacto usando $t0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Función de cálculo puro sin Syscalls).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Se restó 4 al entrar, se sumó 4 al salir).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (Ej: parse_hexadecimal_loop, parse_hexadecimal_digit).

@@ -1,0 +1,58 @@
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# MACRO: imprimir_string
+# Función: Imprimir en la consola una cadena de caracteres ASCII mediante Syscall 4.
+# Argumento %ptr_string: Registro que contiene la dirección de memoria del string.
+.macro imprimir_string(%ptr_string)
+    # Preservación de registros que Syscall 4 puede modificar o que el contrato exige proteger
+    # Según Hoja Técnica: "Registros Destruidos: Ninguno" (implica respaldar temporales de sistema)
+    addi $sp, $sp, -8          # Reservar 8 bytes en la pila
+    sw $v0, 4($sp)             # Respaldar $v0 (Código de servicio)
+    sw $a0, 0($sp)             # Respaldar $a0 (Argumento de dirección)
+
+    # Preparación de la llamada al sistema (Syscall 4: print_string)
+    move $a0, %ptr_string      # Cargar la dirección del string desde el argumento del macro
+    li $v0, 4                  # Cargar código de servicio 4 en $v0
+    syscall                    # Ejecutar impresión en consola
+
+    # Restauración de registros (Fuga Cero)
+    lw $a0, 0($sp)             # Recuperar valor original de $a0
+    lw $v0, 4($sp)             # Recuperar valor original de $v0
+    addi $sp, $sp, 8           # Restaurar puntero de pila exactamente (8 bytes)
+.end_macro
+
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+.align 2                       # OBLIGATORIO: Alineación para evitar Address Error
+test_str: .asciiz "HolaESKERE\n"      # Caso de prueba: "Hola" con salto de línea y null-terminator
+
+.text
+.globl main
+main:
+    # --- PRUEBA DE FUNCIONALIDAD ---
+    la $a0, test_str           # <--- AQUÍ: Carga de la dirección del buffer de prueba
+    
+    # Invocación del macro definido en el Bloque 1
+    imprimir_string($a0)
+
+    # Finalización limpia obligatoria (Syscall 10)
+    li $v0, 10
+    syscall
+
+# --- COPIA EXACTA DEL BLOQUE 1 PARA COMPILACIÓN ---
+.macro imprimir_string(%ptr_string)
+    addi $sp, $sp, -8
+    sw $v0, 4($sp)
+    sw $a0, 0($sp)
+    move $a0, %ptr_string
+    li $v0, 4
+    syscall
+    lw $a0, 0($sp)
+    lw $v0, 4($sp)
+    addi $sp, $sp, 8
+.end_macro
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Usa $sp para cumplir "Destruye: Ninguno")
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Syscall 4 solicitado)
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (8 bytes in/out)
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (N/A en este macro sin saltos)

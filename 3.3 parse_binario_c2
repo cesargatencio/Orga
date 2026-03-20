@@ -1,0 +1,77 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# Datos de Prueba: Entrada binaria de 32 bits (Debería resultar en -5 decimal / 0xFFFFFFFB)
+cadena_bin_prueba: .asciiz "11111111111111111111111111111011"
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    la $a0, cadena_bin_prueba               # <--- AQUÍ (Carga de argumento 1: Dirección del string ASCII)
+
+    # Llamada a subrutina
+    jal parse_binario_c2
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: parse_binario_c2
+# Función: Convertir cadena ASCII (binario C2) a entero binario de 32 bits.
+# Entradas: $a0 (Dirección del búfer ASCII)
+# Salida: $v0 (Entero de 32 bits)
+# Destruye: $t0, $t1, $t2, $t3, $v0
+
+
+.globl parse_binario_c2
+parse_binario_c2:
+    # --- PRÓLOGO ---
+    # Respaldo obligatorio de $ra en la pila debido a dependencia externa (1.2)
+    addi $sp, $sp, -4                       # Reservar 4 bytes en el tope de la pila
+    sw $ra, 0($sp)                          # Guardar la dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    li $v0, 0                               # Inicializar el acumulador en 0
+    move $t0, $a0                           # Copiar puntero a $t0 para proteger $a0
+
+    # --- CICLO DE CONVERSIÓN ---
+parse_binario_c2_loop:
+    lbu $t1, 0($t0)                         # Cargar el byte (carácter) actual de la cadena
+
+    # Validación de fin de cadena
+    beqz $t1, parse_binario_c2_epilogo      # Si es NULL (0), terminar ciclo
+    li $t2, 10                              # Valor ASCII de Newline ('\n')
+    beq $t1, $t2, parse_binario_c2_epilogo  # Si es Newline (10), terminar ciclo
+
+    # --- VALIDACIÓN DE CARACTERES ('0' y '1') ---
+    li $t2, 48                              # Límite inferior ('0' = 48 ASCII)
+    blt $t1, $t2, parse_binario_c2_epilogo  # Si el carácter es menor a '0', salir
+    li $t2, 49                              # Límite superior ('1' = 49 ASCII)
+    bgt $t1, $t2, parse_binario_c2_epilogo  # Si el carácter es mayor a '1', salir
+
+    # --- TRANSFORMACIÓN A VALOR BINARIO REAL ---
+    addi $t3, $t1, -48                      # Restar 48 para obtener el valor real (0 o 1)
+
+    # --- ACUMULACIÓN (Algoritmo base 2) ---
+    sll $v0, $v0, 1                         # Desplazamiento lógico a la izquierda (Multiplicar por 2)
+    or $v0, $v0, $t3                        # Insertar el nuevo bit en la posición menos significativa
+    
+    addi $t0, $t0, 1                        # Avanzar el puntero al siguiente carácter
+    j parse_binario_c2_loop                 # Repetir el ciclo iterativo
+
+    # --- EPÍLOGO ---
+parse_binario_c2_epilogo:
+    lw $ra, 0($sp)                          # Restaurar la dirección de retorno original
+    addi $sp, $sp, 4                        # Liberar el espacio en la pila (Byte value exacto)
+    jr $ra                                  # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Emplea $t0, $t1, $t2, $t3 y $v0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Función matemática pura).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Reserva 4 bytes y los libera correctamente).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (parse_binario_c2_loop, parse_binario_c2_epilogo).

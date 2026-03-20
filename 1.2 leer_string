@@ -1,0 +1,55 @@
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# MACRO: leer_string
+# Función: Capturar una secuencia de caracteres desde el teclado y almacenarla en un búfer.
+# Entradas: %reg_buffer (Dirección de memoria destino), %reg_limite (Capacidad máxima)
+# Destruye: $v0, $a0, $a1 (por uso inminente de syscall 8)
+
+.macro leer_string(%reg_buffer, %reg_limite)
+    # Mapeo de argumentos pasados al macro hacia los registros obligatorios del sistema
+    move $a0, %reg_buffer   # Asigna la dirección del búfer de destino al registro $a0
+    move $a1, %reg_limite   # Asigna el límite estricto de caracteres al registro $a1
+    
+    li $v0, 8               # Carga el valor inmediato 8 en $v0 (Código de Syscall para Read String)
+    syscall                 # Transfiere el control al sistema para capturar la entrada I/O
+.end_macro
+
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+# Nota de Compilador: Para evitar el error "Macro not defined" en MARS/SPIM, 
+# la copia obligatoria del macro se declara en la cabecera del archivo antes de su uso.
+
+# [COPIA DEL BLOQUE 1 AQUÍ PARA QUE COMPILE]
+.macro leer_string(%reg_buffer, %reg_limite)
+    move $a0, %reg_buffer
+    move $a1, %reg_limite
+    li $v0, 8
+    syscall
+.end_macro
+
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+buffer_destino: .space 64   # Búfer de memoria predefinido reservado para la prueba
+
+.text
+.globl main
+main:
+    # Preparación de las entradas esperadas
+    la $t0, buffer_destino  # Carga la dirección del búfer destino
+    li $t1, 64              # Carga el valor entero de la capacidad máxima
+    
+    move $a0, $t0           # <--- AQUÍ (Carga de argumento 1: Dirección)
+    move $a1, $t1           # <--- AQUÍ (Carga de argumento 2: Límite)
+    
+    # Ejecución del macro solicitado
+    leer_string($a0, $a1)   # Acción Visual: El sistema se pausará esperando "TestMIPS"
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo $a0, $a1 y $v0 por Syscall).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Se utiliza Syscall 8 explícitamente requerido).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Al ser Macro sin anidamiento, no hay alteración de pila).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (No aplican etiquetas de salto interno al usar flujo directo).

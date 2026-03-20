@@ -1,0 +1,87 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# (Sin declaraciones de datos ya que el test carga un inmediato en registro y el búfer es en pila dinámica)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    # Criterio: Entrada 0x0000000F (Equivalente a 15 decimal o 17 en base octal)
+    li $a0, 0x0000000F                  # <--- AQUÍ (Carga de argumento 1: Entero interno MIPS)
+
+    # Llamada a subrutina
+    jal format_octal                    # Imprimirá: 00000000017
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK DE PRUEBA ---
+# Simulación inyectada de "imprimir_string" (1.1) para asegurar compilación autocontenida
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4                           # Carga código Syscall para Print String
+    syscall
+    jr $ra                              # Retorna a la rutina padre
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: format_octal
+# Función: Convertir un valor entero binario de 32 bits a cadena ASCII octal.
+# Entradas: $a0 (Entero interno puro MIPS)
+# Salida: Visualización en consola (vía imprimir_string)
+# Destruye: $t0, $t1, $t2, $t3, $v0, $a0
+
+
+.globl format_octal
+format_octal:
+    # --- PRÓLOGO ---
+    # Respaldo de $ra y creación de búfer local en pila (16 bytes)
+    # 32 bits requieren 11 caracteres octales (32 / 3 = 10 grupos de 3 bits + 1 grupo de 2 bits)
+    # 0($sp) - 10($sp): 11 bytes para caracteres ASCII ('0'-'7')
+    # 11($sp): 1 byte para terminador NULL '\0'
+    # 12($sp): 4 bytes para respaldo de $ra
+    addi $sp, $sp, -16                  # Reservar 16 bytes en la pila para mantener alineación a palabra
+    sw $ra, 12($sp)                     # Guardar dirección de retorno obligatoria
+
+    # --- INICIALIZACIÓN ---
+    sb $zero, 11($sp)                   # Insertar terminador nulo al final de la cadena
+    move $t0, $a0                       # Copiar el entero de entrada a $t0
+    li $t1, 11                          # Inicializar contador para 11 dígitos iterativos
+    addi $t2, $sp, 10                   # Posicionar puntero en memoria al final del búfer visual (índice 10)
+
+    # --- CICLO DE EXTRACCIÓN Y CONVERSIÓN ---
+format_octal_loop:
+    # Aislamiento mandatorio de grupos de bits
+    andi $t3, $t0, 7                    # Máscara bit a bit (0x7 = 000...0111) para extraer 3 bits menos significativos
+                                        # (En la última iteración extraerá naturalmente solo los 2 bits MSB restantes)
+
+    # Transformación ASCII
+    addi $t3, $t3, 48                   # Sumar 48 (0x30) al valor numérico (0-7) para obtener su carácter ASCII
+
+    # Almacenamiento en búfer (Escritura de derecha a izquierda)
+    sb $t3, 0($t2)                      # Guardar el carácter extraído en la posición actual de la pila
+    
+    # Preparación para siguiente iteración
+    srl $t0, $t0, 3                     # Desplazamiento lógico a la derecha por 3 bits (recorrer la palabra)
+    addi $t2, $t2, -1                   # Retroceder el puntero en memoria un byte hacia la izquierda
+    addi $t1, $t1, -1                   # Decrementar contador de ciclo
+    bgtz $t1, format_octal_loop         # Si el contador > 0, repetir el ciclo
+
+    # --- CAPA DE SALIDA ---
+    move $a0, $sp                       # Pasar la dirección base del búfer local como argumento a la subrutina
+    jal imprimir_string                 # Invocar dependencia externa para realizar el Syscall de impresión
+
+    # --- EPÍLOGO ---
+    lw $ra, 12($sp)                     # Restaurar dirección de retorno
+    addi $sp, $sp, 16                   # Liberar el búfer y colapsar el marco de pila (Byte value exacto al inicial)
+    jr $ra                              # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo altera $t0, $t1, $t2, $t3, $v0 y $a0 en preparación).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Llamada limpia a función imprimir_string mediante jal).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (Reserva 16 al entrar, libera 16 antes de jr $ra).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (format_octal_loop).

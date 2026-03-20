@@ -1,0 +1,95 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+# (No se requieren datos globales ya que el búfer está en la pila y la entrada es un inmediato)
+
+.text
+.globl main
+main:
+    # Preparación de argumentos para la prueba
+    # Criterio: Entrada 0x0000001F
+    li $a0, 0x0000001F                  # <--- AQUÍ (Carga de argumento 1: Entero puro)
+
+    # Llamada a subrutina
+    jal format_hexadecimal
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK DE PRUEBA ---
+# Simulación de la subrutina 1.1 "imprimir_string" para ejecución autónoma
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4                           # Syscall Print String
+    syscall
+    jr $ra                              # Retorna a format_hexadecimal
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: format_hexadecimal
+# Función: Convertir un valor entero binario de 32 bits a cadena ASCII hexadecimal.
+# Entradas: $a0 (Entero interno MIPS)
+# Salida: Visualización en consola (vía imprimir_string)
+# Destruye: $t0, $t1, $t2, $t3, $v0, $a0
+
+
+.globl format_hexadecimal
+format_hexadecimal:
+    # --- PRÓLOGO ---
+    # Respaldo de $ra y creación de búfer local en pila (16 bytes)
+    # 0($sp) - 7($sp): 8 bytes para caracteres ASCII
+    # 8($sp): 1 byte para terminador NULL '\0'
+    # 12($sp): 4 bytes para respaldo de $ra
+    addi $sp, $sp, -16                  # Reservar 16 bytes en la pila
+    sw $ra, 12($sp)                     # Guardar dirección de retorno
+
+    # --- INICIALIZACIÓN ---
+    sb $zero, 8($sp)                    # Insertar terminador nulo al final de la cadena
+    move $t0, $a0                       # Copiar el entero de entrada a $t0
+    li $t1, 8                           # Inicializar contador para 8 nibbles (32 bits)
+    addi $t2, $sp, 7                    # Posicionar puntero al final del búfer (índice 7)
+
+    # --- CICLO DE EXTRACCIÓN Y CONVERSIÓN ---
+format_hexadecimal_loop:
+    # Aislamiento mandatorio de nibble (4 bits)
+    andi $t3, $t0, 0xF                  # Aplicar máscara para extraer el nibble menos significativo
+
+    # Clasificación para conversión ASCII
+    li $v0, 9                           # Límite superior para dígitos decimales (9)
+    ble $t3, $v0, format_hexadecimal_digit # Si el nibble <= 9, saltar a conversión de dígito
+
+    # Conversión para letras ('A'-'F')
+    addi $t3, $t3, 55                   # Sumar 55 (ej: 10 + 55 = 65 -> 'A')
+    j format_hexadecimal_store          # Ir a almacenamiento
+
+format_hexadecimal_digit:
+    # Conversión para números ('0'-'9')
+    addi $t3, $t3, 48                   # Sumar 48 (0x30) para obtener ASCII de dígito
+
+format_hexadecimal_store:
+    # Almacenamiento en búfer (Derecha a Izquierda)
+    sb $t3, 0($t2)                      # Guardar el carácter en la posición actual de memoria
+    
+    # Preparación para siguiente iteración
+    srl $t0, $t0, 4                     # Desplazamiento lógico a la derecha por 1 nibble (4 bits)
+    addi $t2, $t2, -1                   # Retroceder el puntero en memoria un byte hacia la izquierda
+    addi $t1, $t1, -1                   # Decrementar contador
+    bgtz $t1, format_hexadecimal_loop   # Si faltan nibbles, repetir ciclo
+
+    # --- CAPA DE SALIDA ---
+    move $a0, $sp                       # Pasar dirección base del búfer local como argumento
+    jal imprimir_string                 # Invocar dependencia externa para imprimir (1.1)
+
+    # --- EPÍLOGO ---
+    lw $ra, 12($sp)                     # Restaurar dirección de retorno
+    addi $sp, $sp, 16                   # Liberar el búfer y marco de pila (Byte value intacto)
+    jr $ra                              # Retornar al invocador
+
+# === CHECKLIST DE VALIDACIÓN (AUTO-AUDITORÍA) ===
+# 1. ¿Bloque 1 usa solo los registros de la tabla? [Sí] (Solo $t0-$t3, $v0 y $a0).
+# 2. ¿No hay syscall de I/O en Bloque 1 (salvo explícita petición)? [Sí] (Solo usa jal imprimir_string).
+# 3. ¿$sp regresa exactamente intacto en bytes? [Sí] (-16 al inicio, +16 al final).
+# 4. ¿Etiquetas internas usan prefijo? [Sí] (format_hexadecimal_loop, format_hexadecimal_digit, format_hexadecimal_store).
