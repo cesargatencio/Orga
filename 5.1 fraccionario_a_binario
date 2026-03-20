@@ -1,0 +1,147 @@
+# === BLOQUE 2: ENTORNO DE PRUEBAS AUTORREFENIDO ===
+.data
+# OBLIGATORIO: Usa .align 2 ANTES de declarar palabras (.word) o enteros.
+.align 2
+test_buffer: .asciiz "0.625"
+
+.text
+.globl main
+main:
+    # Carga de argumento visual ("0.625" esperado -> "0.101" binario)
+    la $a0, test_buffer                 # <--- AQUÍ (Carga de argumento 1: Dirección del buffer ASCII)
+
+    jal fraccionario_a_binario
+
+    # Finalización limpia obligatoria:
+    li $v0, 10
+    syscall
+
+# --- DEPENDENCIA MOCK 1.1 Y 1.2 ---
+.globl imprimir_string
+imprimir_string:
+    li $v0, 4
+    syscall
+    jr $ra
+
+.globl imprimir_caracter
+imprimir_caracter:
+    li $v0, 11
+    syscall
+    jr $ra
+
+# OBLIGATORIO: PEGA UNA COPIA EXACTA DEL BLOQUE 1 AQUÍ ABAJO PARA QUE COMPILE:
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: fraccionario_a_binario
+# Función: Procesar una cadena ASCII fraccionaria y convertirla a binario.
+# Entradas: $a0 (Dirección del buffer ASCII)
+# Salidas: N/A (Salida por consola vía mocks 1.1 y 1.2)
+# Destruye: $t0, $t1, $t2, $t3, $t4, $v0, $a0, $a1
+
+# === BLOQUE 1: CÓDIGO AISLADO ===
+# Código fuente puro. Profusamente comentado línea por línea.
+# SUBRUTINA: fraccionario_a_binario
+# Función: Procesar una cadena ASCII fraccionaria y convertirla a binario.
+# Entradas: $a0 (Dirección del buffer ASCII)
+# Salidas: N/A (Salida por consola vía mocks 1.1 y 1.2)
+# Destruye: $t0, $t1, $t2, $t3, $t4, $v0, $a0, $a1
+
+.globl fraccionario_a_binario
+fraccionario_a_binario:
+    # --- PRÓLOGO ---
+    # Respaldo de $ra y variables temporales en la pila (16 bytes)
+    # 0($sp): $ra (Dirección de retorno)
+    # 4($sp): $t0 (Numerador)
+    # 8($sp): $t1 (Denominador)
+    # 12($sp): $t2 (Contador límite de bits)
+    addi $sp, $sp, -16                  # Reservar marco de pila seguro
+    sw $ra, 0($sp)                      # Guardar dirección de retorno obligatoria
+
+    # --- INICIALIZACIÓN ---
+    move $t2, $a0                       # $t2 = Puntero al inicio de la cadena ASCII
+    li $t0, 0                           # $t0 = Inicializar Numerador en 0
+    li $t1, 1                           # $t1 = Inicializar Denominador en 1
+    li $t4, 10                          # $t4 = Constante 10 para lectura en base 10
+
+    # --- OMITIR PREFIJO "0." ---
+    lbu $t3, 0($t2)                     # Leer primer carácter del buffer
+    bne $t3, 48, fraccionario_a_binario_parse # Si no es '0' (48), ir directo al parseo
+    addi $t2, $t2, 1                    # Avanzar puntero en memoria
+    lbu $t3, 0($t2)                     # Leer segundo carácter
+    bne $t3, 46, fraccionario_a_binario_parse # Si no es '.' (46), ir al parseo
+    addi $t2, $t2, 1                    # Avanzar puntero (ahora apunta a los decimales)
+
+    # --- CICLO DE EXTRACCIÓN (PARSE FRACCIONARIO) ---
+fraccionario_a_binario_parse:
+    lbu $t3, 0($t2)                     # Cargar carácter actual
+    beqz $t3, fraccionario_a_binario_print_start # Si es nulo (\0), terminó la lectura
+    addi $t3, $t3, -48                  # Convertir carácter ASCII a valor numérico
+    
+    mult $t0, $t4                       # Numerador * 10
+    mflo $t0                            # Recuperar cociente
+    add $t0, $t0, $t3                   # Numerador += dígito actual
+
+    mult $t1, $t4                       # Denominador * 10
+    mflo $t1                            # Recuperar cociente
+
+    addi $t2, $t2, 1                    # Avanzar puntero al siguiente carácter
+    j fraccionario_a_binario_parse      # Repetir ciclo de lectura
+
+    # --- INICIO DE IMPRESIÓN ---
+fraccionario_a_binario_print_start:
+    # Imprimir prefijo inicial "0." 
+    sw $t0, 4($sp)                      # Respaldar Numerador antes de llamar función externa
+    sw $t1, 8($sp)                      # Respaldar Denominador antes de llamar función externa
+    
+    li $a0, 48                          # Código ASCII para '0'
+    jal imprimir_caracter               # Mock 1.2: Imprimir carácter
+    li $a0, 46                          # Código ASCII para '.'
+    jal imprimir_caracter               # Mock 1.2: Imprimir carácter
+    
+    lw $t0, 4($sp)                      # Restaurar Numerador intacto
+    lw $t1, 8($sp)                      # Restaurar Denominador intacto
+
+    li $t2, 24                          # $t2 = Límite de seguridad (Max 24 bits fraccionarios)
+
+    # --- CICLO DE CONVERSIÓN A BINARIO (MULTIPLICACIÓN POR 2) ---
+fraccionario_a_binario_loop:
+    beqz $t0, fraccionario_a_binario_end # Si Numerador == 0, la fracción exacta finalizó
+    beqz $t2, fraccionario_a_binario_end # Si límite de precisión llega a 0, truncar y salir
+    addi $t2, $t2, -1                   # Decrementar límite de bits
+
+    sll $t0, $t0, 1                     # Numerador *= 2 (Extracción de bit entero)
+    bge $t0, $t1, fraccionario_a_binario_one # Si Numerador >= Denominador, corresponde un '1'
+
+fraccionario_a_binario_zero:
+    sw $t0, 4($sp)                      # Respaldo contextual
+    sw $t1, 8($sp)                      # Respaldo contextual
+    sw $t2, 12($sp)                     # Respaldo contextual
+    
+    li $a0, 48                          # Cargar ASCII '0'
+    jal imprimir_caracter               # Mock 1.2
+    
+    lw $t0, 4($sp)                      # Restaurar contexto
+    lw $t1, 8($sp)                      # Restaurar contexto
+    lw $t2, 12($sp)                     # Restaurar contexto
+    j fraccionario_a_binario_loop       # Procesar siguiente bit
+
+fraccionario_a_binario_one:
+    sub $t0, $t0, $t1                   # Numerador -= Denominador (Restar la parte entera extraída)
+    
+    sw $t0, 4($sp)                      # Respaldo contextual
+    sw $t1, 8($sp)                      # Respaldo contextual
+    sw $t2, 12($sp)                     # Respaldo contextual
+    
+    li $a0, 49                          # Cargar ASCII '1'
+    jal imprimir_caracter               # Mock 1.2
+    
+    lw $t0, 4($sp)                      # Restaurar contexto
+    lw $t1, 8($sp)                      # Restaurar contexto
+    lw $t2, 12($sp)                     # Restaurar contexto
+    j fraccionario_a_binario_loop       # Procesar siguiente bit
+
+    # --- EPÍLOGO ---
+fraccionario_a_binario_end:
+    lw $ra, 0($sp)                      # Restaurar dirección de retorno obligatoria
+    addi $sp, $sp, 16                   # Devolver el marco de pila exacto a su estado original
+    jr $ra                              # Retornar al invocador
